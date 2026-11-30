@@ -808,6 +808,74 @@ html.capture-fit .preview-iframe {
 	margin-left: auto;
 }
 
+/* ── Capture page (console snippet pop-up) ── */
+.capture-page {
+	/* The instructions can outgrow a small pop-up: grow and scroll, and stop
+	   centering once there's no room, or the overflow goes off the top. */
+	height: auto;
+	min-height: 100dvh;
+	justify-content: safe center;
+}
+
+.capture-page kbd {
+	font-family: inherit;
+	font-size: 11px;
+	padding: 0 4px;
+	border: 1px solid var(--border);
+	border-radius: 3px;
+	background: var(--bg2);
+}
+
+.capture-snippet {
+	white-space: pre;
+	word-break: normal;
+	overflow-x: auto;
+	user-select: text;
+}
+
+.capture-page select {
+	background: var(--bg2);
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	color: var(--text);
+	font-family: inherit;
+	font-size: 13px;
+	padding: 6px 8px;
+	width: 100%;
+}
+
+.capture-page a.btn {
+	text-decoration: none;
+}
+
+.capture-source {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.capture-result-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.capture-size {
+	flex-shrink: 0;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.capture-size.warn,
+.capture-warn {
+	color: var(--warn);
+}
+
+.capture-size.bad {
+	color: #e05a5a;
+}
+
 /* ── About page ── */
 .about-page {
 	max-width: 640px;
