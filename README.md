@@ -17,7 +17,7 @@ It's handy for the stuff that usually ends up in a pastebin or a chat attachment
   - **Password:** the payload is encrypted with AES-256-GCM, using a key derived from your password with Argon2id.
   - **Recipient key (ECDH):** the recipient opens the `/receive` page, which generates an ephemeral keypair in their browser. They send you their public key, and you encrypt directly to it. Only they can decrypt, and there is no password to leak.
 - **Receive page.** Decrypts incoming payloads and lets the recipient download everything or open the files in the editor. It also handles payloads too large to survive as clickable links: paste the raw fragment in directly.
-- **Browser extension.** Turns the page you're reading into a link (see [below](#browser-extension)).
+- **Browser extension.** Turns the page you're reading into a link (see [below](#browser-extension)). The same capture also works without installing anything, from a snippet pasted into the browser console.
 
 ## Preview API
 
@@ -152,6 +152,18 @@ The subdomain is named after a hash of the previewed files. That hash is salted 
 ## Browser extension
 
 `extension/` holds a Chrome and Firefox extension that snapshots the page you're reading, either just the article or the full page, and turns it into a link for sharing. Build and install instructions and details are in [`extension/README.md`](extension/README.md).
+
+### Without installing it
+
+[linkify.ink/capture](https://linkify.ink/capture) has a short snippet that does the same capture from the developer tools console of the page you're on. The snippet opens linkify.ink in a pop-up window, which sends the extension's capture script (its content script plus Readability) back to the page. The page reads its own DOM, posts the HTML to the pop-up, and the pop-up compresses it and shows the link.
+
+The round trip through a pop-up is there because of Content-Security-Policy. Most large sites set one, and it stops the page from importing a script from linkify.ink, fetching from it, or compiling the zstd WebAssembly. None of that is needed here: the code travels over `postMessage`, and compression happens on linkify.ink's own origin. The code still has to be evaluated, though, and a console may only `eval` while its own command is running. Code that arrives a moment later is blocked on a site that disallows `'unsafe-eval'`. On such a site, the snippet keeps the code and asks you to run the snippet again (↑, Enter), and the second run evaluates it straight away.
+
+Limits compared to the extension:
+
+- A site that sends `Cross-Origin-Opener-Policy: same-origin` cuts the pop-up off from the page, so nothing can pass between them. The pop-up says so.
+- Sites enforcing Trusted Types may refuse the capture's own DOM parsing. The extension runs in an isolated world, where those rules don't apply.
+- It's been tested in Chromium. Other browsers' consoles handle CSP differently.
 
 ## Development
 
