@@ -63,3 +63,14 @@ What it cannot do, by construction: `:hover`, `@keyframes`, `display:none` subtr
 ## Scripts
 
 Captures never include scripts, in either mode. Links made in the editor can, and their previews run them, but always on the sandbox origin, where they can't reach the editor or anything else on linkify.ink.
+
+## Without installing it
+
+[linkify.ink/capture](https://linkify.ink/capture) has a snippet that does the extension's capture from the developer tools console of the page you're on. The snippet is the extension's capture script itself (its content script plus Readability), so it's long, about 95 KB. It reads the page's DOM and opens linkify.ink in a pop-up window. The page posts the HTML to the pop-up, and the pop-up compresses it and shows the link.
+
+This shape is because of Content-Security-Policy. Most large sites set one, and it stops the page from loading a script from linkify.ink, running an inline or `eval`ed one, fetching from linkify.ink, or compiling the zstd WebAssembly. Code typed or pasted into the console is exempt, but only that code: a script it injects or an `eval` it calls is checked like any other. So the snippet carries all the code it runs, and the only things it calls are `window.open` and `postMessage`, which CSP doesn't cover. Compression happens in the pop-up, on linkify.ink's own origin.
+
+Limits compared to the extension:
+
+- A site that sends `Cross-Origin-Opener-Policy: same-origin` cuts the pop-up off from the page, so nothing can pass between them. The pop-up says so.
+- Sites enforcing Trusted Types may refuse the capture's own DOM parsing. The extension runs in an isolated world, where those rules don't apply.
