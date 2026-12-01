@@ -312,7 +312,7 @@ export default function CapturePage() {
 		setTimeout(() => setCopied(''), 1500);
 	}
 
-	// The snippet is the capture code itself, ~150 KB: only fetched when shown.
+	// The snippet is the capture code itself, ~95 KB: only fetched when shown.
 	const showsInstructions = state === 'idle' || state === 'lost';
 	useEffect(() => {
 		if (!showsInstructions || snippet) return;
