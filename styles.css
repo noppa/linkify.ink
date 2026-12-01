@@ -767,7 +767,7 @@ html.capture-fit .preview-iframe {
 }
 
 .receive-hint {
-	color: var(--text-muted);
+	color: var(--text);
 	line-height: 1.5;
 }
 
@@ -907,7 +907,7 @@ html.capture-fit .preview-iframe {
 }
 
 .about-page p {
-	color: var(--text-muted);
+	color: var(--text);
 	margin-bottom: 12px;
 }
 

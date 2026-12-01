@@ -28,7 +28,7 @@ export default function AboutPage() {
 			<p>
 				<strong>Sharing modes:</strong>
 			</p>
-			<ul style="margin-left:20px;margin-bottom:12px;color:var(--text-muted)">
+			<ul style="margin-left:20px;margin-bottom:12px">
 				<li>
 					<strong>Public:</strong> a plain link; anyone who has it can open it.
 				</li>
