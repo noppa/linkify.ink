@@ -485,6 +485,11 @@ html, body {
 	grid-template-rows: 32px auto 1fr;
 }
 
+/* ?fullscreen: no reader bar, just the document (see EditorPage.js). */
+.app.shared-link-preview.reader-fullscreen {
+	grid-template-rows: 0 auto 1fr;
+}
+
 .reader-bar {
 	justify-content: flex-start;
 	padding: 0 8px;
@@ -840,13 +845,6 @@ html.capture-fit .preview-iframe {
 	border: 1px solid var(--border);
 	border-radius: 3px;
 	background: var(--bg2);
-}
-
-.capture-snippet {
-	white-space: pre;
-	word-break: normal;
-	overflow-x: auto;
-	user-select: text;
 }
 
 .capture-page select {

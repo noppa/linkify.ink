@@ -1,25 +1,20 @@
 // /capture — the browser extension's page capture, without the extension.
 //
-// The user pastes a short snippet into the devtools console of the page they
-// want to share. The snippet opens this page in a popup, and the popup ships the
-// capture code back to run in that page. The page does what only it can do —
-// read its own DOM — and posts the finished HTML here, where it is packed into
-// a link.
+// The user pastes a snippet into the devtools console of the page they want to
+// share. The snippet carries the capture code itself (the extension's content
+// script plus Readability), so it runs as part of the console command. It opens
+// this page in a popup; the page does what only it can do — read its own DOM —
+// and posts the finished HTML here, where it is packed into a link.
 //
-// Why the popup instead of the snippet just `import()`ing a script: a page's
-// Content-Security-Policy governs scripts it loads, `fetch`es it makes and
-// WebAssembly it compiles, and most big sites set one that blocks all three. It
-// doesn't govern `window.open` or `postMessage`, so the code travels as a string
-// over postMessage, and the codec (zstd is WebAssembly) never runs in the page
-// at all: this page compresses, on linkify.ink's own origin.
-//
-// That leaves evaluating the string, which CSP also governs (no 'unsafe-eval'),
-// except during a console evaluation: code typed into the console may eval, but
-// only synchronously, before control returns to the event loop. The code
-// arrives in a later task, so on such a page the first eval fails. The snippet
-// then keeps the code and asks the user to run it again (↑, Enter); the second
-// run evaluates the kept code synchronously, inside the exemption. Pages without
-// a CSP, or that allow eval, need only the one run.
+// Why the code is in the snippet instead of loaded by it: a page's
+// Content-Security-Policy governs scripts it loads (`import()`, <script src>),
+// inline scripts it's handed, `fetch`es, `eval` and WebAssembly, and most big
+// sites set one that blocks all of these. What the console runs directly is
+// exempt — but only that: an `eval` or injected script started from console
+// code is checked like any other. So the snippet is big (it is the capture
+// code) and calls nothing CSP governs. `window.open` and `postMessage` aren't
+// governed either, and the codec (zstd is WebAssembly) never runs in the page:
+// this page compresses, on linkify.ink's own origin.
 //
 // What can't be worked around is a page sending `Cross-Origin-Opener-Policy:
 // same-origin`, which severs the popup from its opener; this page explains that
@@ -30,9 +25,8 @@
 //
 // Message protocol (all objects carry a `type`):
 //
-//   popup → page   the capture code, as a bare string; the snippet evaluates it
-//                  to a function and calls it with (popup, origin)
-//   page  → popup  { type: 'linkify:rerun' } if the page's CSP blocked that
+//   popup → page   { type: 'linkify:hello' } once loaded (to '*': the page's
+//                  origin isn't known yet, and the message carries nothing)
 //   page  → popup  { type: 'linkify:ready', url, title }
 //   popup → page   { type: 'linkify:capture', id, mode }
 //   page  → popup  { type: 'linkify:capture-result', id, ok, capture | error }
@@ -48,7 +42,7 @@ const html = htm.bind(h);
 /** @typedef {import('../extension/types.js').Capture} Capture */
 /** @typedef {'article' | 'full'} Mode */
 
-/** Files concatenated into the code the page runs, in order. */
+/** Files concatenated into the snippet, in order. */
 const CAPTURE_SOURCES = [
 	'/vendor/vendor.readability.bundle.js',
 	'/extension/content/capture.js',
@@ -66,58 +60,37 @@ const CONNECT_TIMEOUT_MS = 8000;
 
 const MODE_KEY = 'linkify-capture-mode';
 
-/** Where the snippet keeps the code between its two runs on a CSP-locked page. */
-const STASH = '__linkifyInkCapture_pending';
-
-/**
- * The console snippet, for the given linkify.ink origin.
- *
- * First run: open this page as a popup, wait for exactly one message from it —
- * checking both the source window and its origin, so nothing else can get code
- * evaluated — and evaluate that as the capture code. If the page's CSP refuses
- * the eval, keep the code and the popup on a global and say so.
- *
- * Second run, when that global is there: evaluate the kept code right away,
- * which is inside the console's CSP exemption.
- *
- * Indirect eval (`(0, eval)`) runs the code in global scope, so it can't see or
- * clobber the snippet's own variables.
- * @param {string} origin
- */
-export function consoleSnippet(origin) {
-	return `((o, s = self.${STASH}) => {
-  delete self.${STASH};
-  if (s && !s.w.closed) return (0, eval)(s.code)(s.w, o);
-  const w = open(o + '/capture${CONSOLE_HASH}', '', 'popup,width=540,height=680');
-  if (!w) return console.error('linkify.ink: allow pop-ups for this site, then run this again.');
-  addEventListener('message', function f(e) {
-    if (e.source !== w || e.origin !== o) return;
-    removeEventListener('message', f);
-    try { (0, eval)(e.data)(w, o); } catch (x) {
-      if (!(x instanceof EvalError)) throw x;
-      self.${STASH} = { code: e.data, w };
-      w.postMessage({ type: 'linkify:rerun' }, o);
-      console.warn('linkify.ink: this site only lets the console run code. Press ↑ then Enter to run the snippet again.');
-    }
-  });
-})(${JSON.stringify(origin)});`;
-}
-
 /**
  * Runs in the captured page, not here: it's serialized with toString() into the
- * code the snippet evaluates, so it must not close over anything in this module.
- * Readability and the content script have already been evaluated by then, so
- * `__linkifyInkCapture` is defined.
- * @param {Window} popup
- * @param {string} origin
+ * snippet, so it must not close over anything in this module. Readability and
+ * the content script run just before it, so `__linkifyInkCapture` is defined.
+ *
+ * Opens the popup and answers it — only it, checking both the source window
+ * and its origin, so nothing else on the page can drive a capture.
+ * @param {string} origin linkify.ink's origin
+ * @param {string} path the popup's path
  */
-function pageBridge(popup, origin) {
+function pageBridge(origin, path) {
 	const capture = globalThis.__linkifyInkCapture;
+	const popup = open(origin + path, '', 'popup,width=540,height=680');
+	if (!popup) {
+		console.error(
+			'linkify.ink: allow pop-ups for this site, then run the snippet again.',
+		);
+		return;
+	}
 
 	/** @param {MessageEvent} event */
-	async function onMessage(event) {
+	const onMessage = async (event) => {
 		if (event.source !== popup || event.origin !== origin) return;
 		const message = event.data;
+		if (message?.type === 'linkify:hello') {
+			popup.postMessage(
+				{ type: 'linkify:ready', url: location.href, title: document.title },
+				origin,
+			);
+			return;
+		}
 		if (message?.type !== 'linkify:capture') return;
 		/** @type {Record<string, unknown>} */
 		let reply;
@@ -130,7 +103,7 @@ function pageBridge(popup, origin) {
 			{ type: 'linkify:capture-result', id: message.id, ...reply },
 			origin,
 		);
-	}
+	};
 
 	addEventListener('message', onMessage);
 	// Stop listening once the popup is gone; a page outlives many captures.
@@ -141,25 +114,22 @@ function pageBridge(popup, origin) {
 		}
 	}, 2000);
 
-	popup.postMessage(
-		{ type: 'linkify:ready', url: location.href, title: document.title },
-		origin,
-	);
 	console.info(
-		'linkify.ink: connected. The capture continues in the pop-up window.',
+		'linkify.ink: capture code loaded. It continues in the pop-up window.',
 	);
 }
 
 /**
- * Build the code the snippet evaluates: a function expression that takes the
- * popup and its origin. Readability's IIFE bundle declares `var
- * LinkifyReadability`; wrapped in this function it's a local, which the content
- * script — evaluated in the same function — reads as a free variable. Nothing
- * leaks onto the page's globals except the `__linkifyInkCapture` entry point the
- * content script always defines.
+ * The console snippet, for the given linkify.ink origin: Readability, the
+ * content script and the bridge, wrapped in one function. Readability's IIFE
+ * bundle declares `var LinkifyReadability`; inside the wrapper it's a local,
+ * which the content script reads as a free variable. Nothing leaks onto the
+ * page's globals except the `__linkifyInkCapture` entry point the content
+ * script always defines.
+ * @param {string} origin
  * @returns {Promise<string>}
  */
-async function buildPageCode() {
+export async function buildSnippet(origin) {
 	const sources = await Promise.all(
 		CAPTURE_SOURCES.map(async (src) => {
 			const response = await fetch(src);
@@ -169,9 +139,10 @@ async function buildPageCode() {
 		}),
 	);
 	return (
-		'(function (popup, origin) {\n' +
+		`// linkify.ink page capture (${origin}/capture)\n` +
+		'(() => {\n' +
 		sources.join('\n;\n') +
-		`\n;\n(${pageBridge.toString()})(popup, origin);\n})`
+		`\n;\n(${pageBridge.toString()})(${JSON.stringify(origin)}, ${JSON.stringify('/capture' + CONSOLE_HASH)});\n})();\n`
 	);
 }
 
@@ -215,13 +186,12 @@ export default function CapturePage() {
 	const fromConsole = window.location.hash === CONSOLE_HASH;
 
 	/**
-	 * idle: opened directly, show how to use it · connecting: code sent, waiting
-	 * for the page · rerun: the page's CSP blocked the code until the snippet is
-	 * run again · ready: connected · lost: opened by the snippet but there is no
-	 * page on the other end, or it never answered.
+	 * idle: opened directly, show how to use it · connecting: said hello, waiting
+	 * for the page · ready: connected · lost: opened by the snippet but there is
+	 * no page on the other end, or it never answered.
 	 */
 	const [state, setState] = useState(
-		/** @type {'idle' | 'connecting' | 'rerun' | 'ready' | 'lost'} */ (
+		/** @type {'idle' | 'connecting' | 'ready' | 'lost'} */ (
 			opener ? 'connecting' : fromConsole ? 'lost' : 'idle'
 		),
 	);
@@ -233,6 +203,8 @@ export default function CapturePage() {
 	const [error, setError] = useState('');
 	const [result, setResult] = useState(/** @type {Result | null} */ (null));
 	const [copied, setCopied] = useState('');
+	const [snippet, setSnippet] = useState('');
+	const [snippetError, setSnippetError] = useState('');
 
 	/** The page's origin, learned from its first message; replies go only there. */
 	const pageOrigin = useRef('');
@@ -251,9 +223,7 @@ export default function CapturePage() {
 		function onMessage(event) {
 			if (event.source !== opener) return;
 			const message = event.data;
-			if (message?.type === 'linkify:rerun') {
-				setState('rerun');
-			} else if (message?.type === 'linkify:ready') {
+			if (message?.type === 'linkify:ready') {
 				pageOrigin.current = event.origin;
 				setSource({
 					url: String(message.url ?? ''),
@@ -270,24 +240,14 @@ export default function CapturePage() {
 		}
 		window.addEventListener('message', onMessage);
 
-		let cancelled = false;
-		buildPageCode()
-			.then((code) => {
-				// '*' because the page's origin isn't known yet. The code is public —
-				// it's served from this site — so there's nothing to leak.
-				if (!cancelled) opener.postMessage(code, '*');
-			})
-			.catch((e) => {
-				setError(e instanceof Error ? e.message : String(e));
-				setState('lost');
-			});
+		// '*' because the page's origin isn't known yet; the hello carries nothing.
+		opener.postMessage({ type: 'linkify:hello' }, '*');
 
 		const timeout = setTimeout(() => {
 			setState((current) => (current === 'connecting' ? 'lost' : current));
 		}, CONNECT_TIMEOUT_MS);
 
 		return () => {
-			cancelled = true;
 			clearTimeout(timeout);
 			window.removeEventListener('message', onMessage);
 		};
@@ -352,7 +312,14 @@ export default function CapturePage() {
 		setTimeout(() => setCopied(''), 1500);
 	}
 
-	const snippet = consoleSnippet(location.origin);
+	// The snippet is the capture code itself, ~150 KB: only fetched when shown.
+	const showsInstructions = state === 'idle' || state === 'lost';
+	useEffect(() => {
+		if (!showsInstructions || snippet) return;
+		buildSnippet(location.origin).then(setSnippet, (e) =>
+			setSnippetError(e instanceof Error ? e.message : String(e)),
+		);
+	}, [showsInstructions]);
 
 	const instructions = html`
 		<div class="receive-section-title">
@@ -362,22 +329,34 @@ export default function CapturePage() {
 			Turns the page you're reading into a linkify.ink link, the same way the
 			browser extension does, with nothing to install. On the page you want to
 			share, open the developer tools console (<kbd>F12</kbd>, or
-			<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>), paste this,
-			and press Enter:
+			<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>), paste the
+			snippet, and press Enter.
 		</p>
-		<div class="receive-pubkey capture-snippet">${snippet}</div>
 		<div class="modal-actions" style="justify-content:flex-start">
-			<button class="btn" onClick=${() => copy(snippet, 'snippet')}>
+			<button
+				class="btn"
+				disabled=${!snippet}
+				onClick=${() => copy(snippet, 'snippet')}
+			>
 				<${Icon} name=${copied === 'snippet' ? 'check' : 'copy'} />
-				${copied === 'snippet' ? 'Copied!' : 'Copy snippet'}
+				${copied === 'snippet'
+					? 'Copied!'
+					: snippet
+						? 'Copy snippet'
+						: 'Loading snippet…'}
 			</button>
+			${snippet &&
+			html`<span class="receive-hint"
+				>${Math.round(snippet.length / 1024)} KB</span
+			>`}
 		</div>
+		${snippetError && html`<div class="modal-error">${snippetError}</div>`}
 		<p class="receive-hint">
-			It opens a small linkify.ink window, which sends the capture script to the
-			page and turns what comes back into a link. Nothing is uploaded: the page
-			is read in your browser and packed into the link itself. On sites with a
-			strict security policy, it asks you to run the snippet a second time
-			(<kbd>↑</kbd>, <kbd>Enter</kbd>). Browsers may also ask you to type${' '}
+			The snippet is the capture code itself, which is why it's long: that way
+			it works even on sites whose security policy stops pages from loading
+			outside scripts. It opens a small linkify.ink window that turns what the
+			page sends back into a link. Nothing is uploaded: the page is read in your
+			browser and packed into the link itself. Browsers may ask you to type${' '}
 			<em>allow pasting</em> before they accept a pasted snippet.
 		</p>
 		<p class="receive-hint">
@@ -414,16 +393,6 @@ export default function CapturePage() {
 				`}
 				${state === 'connecting' &&
 				html`<p class="receive-hint">Connecting to the page…</p>`}
-				${state === 'rerun' &&
-				html`
-					<div class="receive-section-title">One more step</div>
-					<p class="receive-hint">
-						This site's security policy only lets code run when it's typed into
-						the console. Go back to the console, press <kbd>↑</kbd> then
-						<kbd>Enter</kbd> to run the snippet again, and the capture continues
-						here.
-					</p>
-				`}
 				${state === 'ready' &&
 				html`
 					<div

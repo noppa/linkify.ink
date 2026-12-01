@@ -23,8 +23,8 @@ const entries = [
 	'vendor/vendor.ui.bundle.js',
 	'vendor/vendor.preview.bundle.js',
 	'vendor/vendor.codec.bundle.js',
-	// Not loaded by the SPA itself: /capture fetches these as text and sends them
-	// to the page being captured, which evaluates them (see CapturePage.js).
+	// Not loaded by the SPA itself: /capture fetches these as text and builds the
+	// console snippet out of them (see CapturePage.js).
 	'vendor/vendor.readability.bundle.js',
 	'extension/content/capture.js',
 	'linkify.ink.js',

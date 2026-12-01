@@ -37,6 +37,10 @@ function openingIndex(files) {
 	return Math.max(0, files.findIndex(isHtmlFile));
 }
 
+function isFullscreenUrl() {
+	return new URLSearchParams(location.search).has('fullscreen');
+}
+
 export default function EditorPage() {
 	// Captured once on mount: whether these files arrived via a shared link (URL
 	// hash, or handed off from ReceivePage), before takePendingFiles() consumes
@@ -68,6 +72,16 @@ export default function EditorPage() {
 	const [sharedEditorOpen, setSharedEditorOpen] = useState(false);
 	// Whether the reader view shows its (read-only) file list.
 	const [readerFilesOpen, setReaderFilesOpen] = useState(false);
+	// `?fullscreen` hides the reader bar, leaving only the document — for kiosks
+	// and distraction-free reading. Entering it pushes a history entry, so Back
+	// is the way out; there's deliberately no on-screen exit control, and the
+	// share dialog doesn't offer it, though a link carrying it works as typed.
+	const [readerFullscreen, setReaderFullscreen] = useState(isFullscreenUrl);
+	useEffect(() => {
+		const onPop = () => setReaderFullscreen(isFullscreenUrl());
+		window.addEventListener('popstate', onPop);
+		return () => window.removeEventListener('popstate', onPop);
+	}, []);
 	// Whether the preview has changed the files, which offers sharing them from
 	// the reader view too.
 	const [previewEdited, setPreviewEdited] = useState(false);
@@ -304,16 +318,20 @@ export default function EditorPage() {
 	const activeFile = files[activeIndex] ?? null;
 	const showSharedPreviewOnly =
 		initial.cameFromSharedLink && !sharedEditorOpen;
+	const fullscreen = showSharedPreviewOnly && readerFullscreen;
 	const readerFileName = activeFile?.name ?? '';
 
 	return html`
 		<div
 			class="app ${showSharedPreviewOnly ? 'shared-link-preview' : ''} ${showSharedPreviewOnly &&
-			readerFilesOpen
+			readerFilesOpen &&
+			!fullscreen
 				? 'reader-files-open'
-				: ''}"
+				: ''} ${fullscreen ? 'reader-fullscreen' : ''}"
 		>
-			${showSharedPreviewOnly
+			${fullscreen
+				? null
+				: showSharedPreviewOnly
 				? html`<div class="topbar reader-bar">
 						<a class="logo" href="/about" title="linkify.ink">
 							<div class="logo-dot"></div>
@@ -343,6 +361,21 @@ export default function EditorPage() {
 							</button>
 							<button class="btn" onClick=${() => downloadFiles(files)}>
 								<${Icon} name="download" /> Download
+							</button>
+							<button
+								class="btn btn-icon"
+								aria-label="Fullscreen"
+								title="Fullscreen (Back to exit)"
+								onClick=${() => {
+									history.pushState(
+										null,
+										'',
+										location.pathname + '?fullscreen' + location.hash,
+									);
+									setReaderFullscreen(true);
+								}}
+							>
+								<${Icon} name="screen-full" />
 							</button>
 							${previewEdited &&
 							html`<button

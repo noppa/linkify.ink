@@ -2,15 +2,18 @@
 import { test, expect } from '@playwright/test';
 
 // The console snippet on /capture: pasted into the devtools console of some other
-// site, it opens linkify.ink in a pop-up that sends the capture code back to run
-// in the page. The design exists to get past a strict Content-Security-Policy,
-// which blocks the obvious alternative of import()ing a script from linkify.ink,
-// so most of these run against a page that sets one.
+// site, it carries the capture code itself, opens linkify.ink in a pop-up, and
+// sends the page's HTML there to be packed into a link. The design exists to get
+// past a strict Content-Security-Policy, which blocks import()ing a script from
+// linkify.ink, inline scripts and eval, so most of these run against a page that
+// sets one.
 //
 // The snippet is run with CDP's Runtime.evaluate, which is what the devtools
-// console itself uses: it gets the same exemption from the page's CSP (eval is
-// allowed, but only synchronously), and `userGesture` stands in for the keypress
-// that lets a console open a pop-up.
+// console itself uses, and `userGesture` stands in for the keypress that lets a
+// console open a pop-up. Runtime.evaluate turned out to be laxer than the real
+// console about CSP (it let an eval called from the snippet through, which real
+// consoles block), so the tests don't rely on it to enforce the policy: they
+// record every CSP violation the page reports and require there be none.
 
 const TARGET = 'https://news.example/story';
 
@@ -52,6 +55,21 @@ async function openTarget(page, csp) {
 		}),
 	);
 	await page.goto(TARGET);
+	await page.evaluate(() => {
+		/** @type {any} */ (window).__cspViolations = [];
+		document.addEventListener('securitypolicyviolation', (e) =>
+			/** @type {any} */ (window).__cspViolations.push(
+				`${e.violatedDirective} ${e.blockedURI}`,
+			),
+		);
+	});
+}
+
+/** @param {import('@playwright/test').Page} page */
+async function expectNoCspViolations(page) {
+	expect(
+		await page.evaluate(() => /** @type {any} */ (window).__cspViolations),
+	).toEqual([]);
 }
 
 /**
@@ -77,10 +95,17 @@ async function runInConsole(page, expression) {
  */
 async function getSnippet(page, baseURL) {
 	await page.goto('/capture');
-	const snippet = /** @type {string} */ (
-		await page.locator('.capture-snippet').textContent()
-	);
+	await expect(
+		page.getByRole('button', { name: 'Copy snippet' }),
+	).toBeEnabled();
+	const snippet = await page.evaluate(async (origin) => {
+		const { buildSnippet } = await import('/components/CapturePage.js');
+		return buildSnippet(origin);
+	}, /** @type {string} */ (baseURL));
 	expect(snippet).toContain(JSON.stringify(baseURL));
+	expect(snippet).not.toMatch(
+		/\beval\(|new Function|createElement\(['"]script/,
+	);
 	return snippet;
 }
 
@@ -129,12 +154,10 @@ test('one run of the snippet captures a page without a CSP', async ({
 	const popup = await popupPromise;
 
 	expectArticle(await readResult(popup, baseURL));
+	await expectNoCspViolations(page);
 });
 
-test('a CSP-locked page is captured on the second run', async ({
-	page,
-	baseURL,
-}) => {
+test('a CSP-locked page is captured in one run', async ({ page, baseURL }) => {
 	const snippet = await getSnippet(page, baseURL);
 	await openTarget(page, STRICT_CSP);
 
@@ -148,18 +171,13 @@ test('a CSP-locked page is captured on the second run', async ({
 		`${baseURL}/linkify.ink.js`,
 	);
 	expect(imported).toBe('blocked');
+	await page.evaluate(() => {
+		/** @type {any} */ (window).__cspViolations = [];
+	});
 
 	const popupPromise = page.context().waitForEvent('page');
 	await runInConsole(page, snippet);
 	const popup = await popupPromise;
-
-	// The code arrives after the console evaluation has returned, so the page's
-	// CSP refuses to eval it, and the pop-up asks for the snippet again.
-	await expect(popup.getByText('One more step')).toBeVisible();
-	const pages = page.context().pages().length;
-	await runInConsole(page, snippet);
-	// The second run uses the pop-up it already has instead of opening another.
-	expect(page.context().pages()).toHaveLength(pages);
 
 	expectArticle(await readResult(popup, baseURL));
 
@@ -170,6 +188,8 @@ test('a CSP-locked page is captured on the second run', async ({
 	).toBeVisible({
 		timeout: 15000,
 	});
+
+	await expectNoCspViolations(page);
 });
 
 test('the pop-up explains itself when a COOP page cuts it off', async ({
