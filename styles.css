@@ -732,6 +732,7 @@ html.capture-fit .preview-iframe {
 
 /* ── Receive page ── */
 .receive-page {
+	font-size: 16px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -742,7 +743,7 @@ html.capture-fit .preview-iframe {
 }
 
 .receive-page h1 {
-	font-size: 22px;
+	font-size: 26px;
 }
 
 .receive-logo {
@@ -754,7 +755,7 @@ html.capture-fit .preview-iframe {
 	border: 1px solid var(--border);
 	border-radius: 8px;
 	padding: 24px;
-	width: min(440px, 90vw);
+	width: min(560px, 90vw);
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
@@ -762,18 +763,17 @@ html.capture-fit .preview-iframe {
 
 .receive-section-title {
 	font-weight: 600;
-	font-size: 15px;
+	font-size: 18px;
 }
 
 .receive-hint {
-	font-size: 12px;
 	color: var(--text-muted);
 	line-height: 1.5;
 }
 
 .receive-pubkey {
 	font-family: monospace;
-	font-size: 11px;
+	font-size: 13px;
 	word-break: break-all;
 	padding: 8px;
 	background: var(--bg2);
@@ -781,6 +781,23 @@ html.capture-fit .preview-iframe {
 	border-radius: 4px;
 	color: var(--text-muted);
 	user-select: all;
+}
+
+/* The receive and capture pages borrow the editor's buttons and modal parts,
+   which are sized for its dense UI — scale them up to match the page text. */
+.receive-page .btn,
+.receive-page .modal-error {
+	font-size: 14px;
+}
+
+/* 16px also keeps iOS Safari from zooming in when the field is focused. */
+.receive-page .modal-textarea {
+	font-size: 16px;
+}
+
+.receive-page .modal-row label,
+.receive-page .modal-url {
+	font-size: 13px;
 }
 
 .receive-divider {
@@ -800,7 +817,6 @@ html.capture-fit .preview-iframe {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	font-size: 12px;
 }
 
 .receive-file-size {
@@ -819,7 +835,7 @@ html.capture-fit .preview-iframe {
 
 .capture-page kbd {
 	font-family: inherit;
-	font-size: 11px;
+	font-size: 0.85em;
 	padding: 0 4px;
 	border: 1px solid var(--border);
 	border-radius: 3px;
@@ -839,7 +855,7 @@ html.capture-fit .preview-iframe {
 	border-radius: 4px;
 	color: var(--text);
 	font-family: inherit;
-	font-size: 13px;
+	font-size: inherit;
 	padding: 6px 8px;
 	width: 100%;
 }
@@ -863,7 +879,7 @@ html.capture-fit .preview-iframe {
 
 .capture-size {
 	flex-shrink: 0;
-	font-size: 12px;
+	font-size: 14px;
 	font-weight: 600;
 }
 
@@ -878,6 +894,7 @@ html.capture-fit .preview-iframe {
 
 /* ── About page ── */
 .about-page {
+	font-size: 16px;
 	max-width: 640px;
 	margin: 0 auto;
 	padding: 40px 24px;
@@ -885,7 +902,7 @@ html.capture-fit .preview-iframe {
 }
 
 .about-page h1 {
-	font-size: 24px;
+	font-size: 28px;
 	margin-bottom: 16px;
 }
 
